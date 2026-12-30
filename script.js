@@ -276,6 +276,15 @@ function startGUI () {
     app.domElement.parentElement.appendChild(appIcon);
     appIcon.className = 'icon app';
 
+    // dat.GUI renders the property name as a span next to each form control.
+    gui.domElement.querySelectorAll('.cr').forEach((row, index) => {
+        const label = row.querySelector('.property-name');
+        const control = row.querySelector('input, select');
+        if (!label || !control) return;
+        label.id = 'fluid-setting-' + index;
+        control.setAttribute('aria-labelledby', label.id);
+    });
+
     if (isMobile())
         gui.close();
 }
