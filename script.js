@@ -56,6 +56,22 @@ googleLink.addEventListener('click', e => {
 const canvas = document.getElementsByTagName('canvas')[0];
 resizeCanvas();
 
+const paletteBackgrounds = {
+    Classic: { r: 0, g: 0, b: 0 },
+    Spring: { r: 255, g: 250, b: 242 }
+};
+const initialPalette = new URLSearchParams(location.search).get('palette') === 'spring' ? 'Spring' : 'Classic';
+
+// Hue in degrees, saturation and dye intensity tuned for bloom on ivory.
+const springPalette = [
+    { h:  12, s: 0.90, v: 0.120 }, // Coral
+    { h:  42, s: 0.90, v: 0.120 }, // Marigold
+    { h: 104, s: 0.84, v: 0.105 }, // Grass green
+    { h: 136, s: 0.77, v: 0.085 }, // Mint
+    { h: 272, s: 0.55, v: 0.076 }  // Lilac
+];
+let springColorIndex = 0;
+
 let config = {
     SIM_RESOLUTION: 128,
     DYE_RESOLUTION: 1024,
@@ -68,10 +84,11 @@ let config = {
     SPLAT_RADIUS: 0.25,
     SPLAT_FORCE: 6000,
     SHADING: true,
+    PALETTE: initialPalette,
     COLORFUL: true,
     COLOR_UPDATE_SPEED: 10,
     PAUSED: false,
-    BACK_COLOR: { r: 0, g: 0, b: 0 },
+    BACK_COLOR: paletteBackgrounds[initialPalette],
     TRANSPARENT: false,
     BLOOM: true,
     BLOOM_ITERATIONS: 8,
@@ -215,11 +232,17 @@ function startGUI () {
     gui.add(config, 'CURL', 0, 50).name('vorticity').step(1);
     gui.add(config, 'SPLAT_RADIUS', 0.01, 1.0).name('splat radius');
     gui.add(config, 'SHADING').name('shading').onFinishChange(updateKeywords);
+    gui.add(config, 'PALETTE', Object.keys(paletteBackgrounds)).name('palette').onChange(palette => {
+        backgroundColor.setValue(paletteBackgrounds[palette]);
+        refreshPointerColors();
+        if (!config.PAUSED)
+            splatStack.push(randomSplatCount());
+    });
     gui.add(config, 'COLORFUL').name('colorful');
     gui.add(config, 'PAUSED').name('paused').listen();
 
     gui.add({ fun: () => {
-        splatStack.push(parseInt(Math.random() * 20) + 5);
+        splatStack.push(randomSplatCount());
     } }, 'fun').name('Random splats');
 
     let bloomFolder = gui.addFolder('Bloom');
@@ -232,7 +255,11 @@ function startGUI () {
     sunraysFolder.add(config, 'SUNRAYS_WEIGHT', 0.3, 1.0).name('weight');
 
     let captureFolder = gui.addFolder('Capture');
-    captureFolder.addColor(config, 'BACK_COLOR').name('background color');
+    const backgroundColor = captureFolder.addColor(config, 'BACK_COLOR').name('background color').onChange(color => {
+        const { r, g, b } = new dat.color.Color(color);
+        config.BACK_COLOR = { r, g, b };
+        paletteBackgrounds[config.PALETTE] = config.BACK_COLOR;
+    });
     captureFolder.add(config, 'TRANSPARENT').name('transparent');
     captureFolder.add({ fun: captureScreenshot }, 'fun').name('take screenshot');
 
@@ -1167,7 +1194,7 @@ function updateKeywords () {
 
 updateKeywords();
 initFramebuffers();
-multipleSplats(parseInt(Math.random() * 20) + 5);
+multipleSplats(randomSplatCount());
 
 let lastUpdateTime = Date.now();
 let colorUpdateTimer = 0.0;
@@ -1210,10 +1237,15 @@ function updateColors (dt) {
     colorUpdateTimer += dt * config.COLOR_UPDATE_SPEED;
     if (colorUpdateTimer >= 1) {
         colorUpdateTimer = wrap(colorUpdateTimer, 0, 1);
-        pointers.forEach(p => {
-            p.color = generateColor();
-        });
+        refreshPointerColors();
     }
+}
+
+function refreshPointerColors () {
+    pointers.forEach(p => {
+        if (p.down)
+            p.color = generateColor();
+    });
 }
 
 function applyInputs () {
@@ -1424,6 +1456,10 @@ function splatPointer (pointer) {
     splat(pointer.texcoordX, pointer.texcoordY, dx, dy, pointer.color);
 }
 
+function randomSplatCount () {
+    return Math.floor(Math.random() * 20) + 5;
+}
+
 function multipleSplats (amount) {
     for (let i = 0; i < amount; i++) {
         const color = generateColor();
@@ -1520,7 +1556,7 @@ window.addEventListener('keydown', e => {
     if (e.code === 'KeyP')
         config.PAUSED = !config.PAUSED;
     if (e.key === ' ')
-        splatStack.push(parseInt(Math.random() * 20) + 5);
+        splatStack.push(randomSplatCount());
 });
 
 function updatePointerDownData (pointer, id, posX, posY) {
@@ -1563,11 +1599,12 @@ function correctDeltaY (delta) {
 }
 
 function generateColor () {
-    let c = HSVtoRGB(Math.random(), 1.0, 1.0);
-    c.r *= 0.15;
-    c.g *= 0.15;
-    c.b *= 0.15;
-    return c;
+    if (config.PALETTE === 'Spring') {
+        const { h, s, v } = springPalette[springColorIndex];
+        springColorIndex = (springColorIndex + 1) % springPalette.length;
+        return HSVtoRGB(h / 360, s, v);
+    }
+    return HSVtoRGB(Math.random(), 1.0, 0.15);
 }
 
 function HSVtoRGB (h, s, v) {
